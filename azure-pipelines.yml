@@ -1,0 +1,108 @@
+# AI assisted development
+# Azure DevOps Pipeline for Playwright Tests
+
+trigger:
+  branches:
+    include:
+      - main
+      - develop
+      - feature/*
+
+pr:
+  branches:
+    include:
+      - main
+      - develop
+
+pool:
+  vmImage: 'ubuntu-latest'
+
+variables:
+  - name: NODE_VERSION
+    value: '20.x'
+  - name: ENV
+    value: 'staging'
+
+stages:
+  - stage: Test
+    displayName: 'Run Playwright Tests'
+    jobs:
+      - job: PlaywrightTests
+        displayName: 'Playwright E2E Tests'
+        timeoutInMinutes: 60
+
+        steps:
+          - task: NodeTool@0
+            displayName: 'Install Node.js'
+            inputs:
+              versionSpec: '$(NODE_VERSION)'
+
+          - script: |
+              npm ci
+            displayName: 'Install dependencies'
+
+          - script: |
+              npx playwright install --with-deps
+            displayName: 'Install Playwright browsers'
+
+          - script: |
+              npx playwright test --project=chromium
+            displayName: 'Run Playwright tests (Chrome)'
+            env:
+              ENV: $(ENV)
+              CI: true
+
+          - task: PublishTestResults@2
+            displayName: 'Publish test results'
+            condition: always()
+            inputs:
+              testResultsFormat: 'JUnit'
+              testResultsFiles: 'test-results/results.xml'
+              failTaskOnFailedTests: true
+
+          - task: PublishPipelineArtifact@1
+            displayName: 'Publish Playwright report'
+            condition: always()
+            inputs:
+              targetPath: 'playwright-report'
+              artifact: 'playwright-report'
+              publishLocation: 'pipeline'
+
+          - task: PublishPipelineArtifact@1
+            displayName: 'Publish test artifacts'
+            condition: failed()
+            inputs:
+              targetPath: 'test-results'
+              artifact: 'test-artifacts'
+              publishLocation: 'pipeline'
+
+  - stage: CrossBrowser
+    displayName: 'Cross-Browser Testing'
+    dependsOn: Test
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    jobs:
+      - job: Firefox
+        displayName: 'Firefox Tests'
+        steps:
+          - task: NodeTool@0
+            inputs:
+              versionSpec: '$(NODE_VERSION)'
+          - script: npm ci
+          - script: npx playwright install firefox --with-deps
+          - script: npx playwright test --project=firefox
+            env:
+              ENV: $(ENV)
+              CI: true
+
+      - job: WebKit
+        displayName: 'WebKit Tests'
+        steps:
+          - task: NodeTool@0
+            inputs:
+              versionSpec: '$(NODE_VERSION)'
+          - script: npm ci
+          - script: npx playwright install webkit --with-deps
+          - script: npx playwright test --project=webkit
+            env:
+              ENV: $(ENV)
+              CI: true
